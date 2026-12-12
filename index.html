@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Shed Humidity Monitor - indoor and outdoor environmental monitoring">
+    <title>Shed Humidity Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --purple: #753bbd;
+            --purple-light: #f0eafb;
+            --ink: #25243a;
+            --muted: #77768a;
+            --background: #f4f5f9;
+            --border: #e8e8ef;
+            --green-bg: #e0f5e9;
+            --green: #207344;
+            --amber-bg: #fff0d9;
+            --amber: #95600c;
+            --red-bg: #fde8e8;
+            --red: #a12b2b;
+            --blue-bg: #e8f2fb;
+            --blue: #245f91;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            padding: 30px;
+            background: var(--background);
+            color: var(--ink);
+            font-family: Arial, sans-serif;
+        }
+
+        .page { max-width: 1200px; margin: 0 auto; }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-bottom: 26px;
+        }
+
+        h1 { margin: 0; font-size: 29px; letter-spacing: -0.5px; }
+        .subtitle { color: var(--muted); margin-top: 7px; font-size: 14px; }
+
+        .connection {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--green-bg);
+            color: var(--green);
+            padding: 9px 15px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .connection.error { background: var(--amber-bg); color: var(--amber); }
+        .connection.stale { background: var(--amber-bg); color: var(--amber); }
+        .connection-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+        .section-title { margin: 0 0 15px; font-size: 19px; }
+        .section-subtitle { color: var(--muted); font-size: 13px; margin: -7px 0 17px; line-height: 1.5; }
+
+        .readings-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+
+        .reading-panel, .chart-card, .flags-panel {
+            background: #fff;
+            border: 1px solid rgba(30, 30, 60, 0.035);
+            border-radius: 13px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.035);
+        }
+
+        .reading-panel { padding: 22px; }
+        .panel-heading {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .panel-heading h2 { margin: 0; font-size: 17px; }
+        .panel-tag { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; }
+
+        .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+        .metric {
+            background: #f7f7fa;
+            border-radius: 10px;
+            padding: 17px;
+            min-width: 0;
+        }
+        .metric-label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 9px; }
+        .metric-value { font-size: clamp(25px, 3vw, 34px); font-weight: 700; letter-spacing: -0.7px; white-space: nowrap; }
+        .metric-unit { font-size: 15px; color: var(--muted); font-weight: 400; letter-spacing: 0; }
+
+        .panel-updated { color: var(--muted); font-size: 11px; margin-top: 15px; }
+
+        .flags-panel { padding: 21px 22px; margin-bottom: 27px; }
+        .flags-panel h2 { margin: 0 0 14px; font-size: 17px; }
+        .flags-list { display: flex; flex-wrap: wrap; gap: 9px; min-height: 35px; align-items: center; }
+        .flag {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 9px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        .flag::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+        .flag.info { background: var(--blue-bg); color: var(--blue); }
+        .flag.warning { background: var(--amber-bg); color: var(--amber); }
+        .flag.alert { background: var(--red-bg); color: var(--red); }
+        .flag.success { background: var(--green-bg); color: var(--green); }
+        .flag.neutral { background: #ececf2; color: #555468; }
+
+        .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 22px; }
+        .chart-card { padding: 21px 22px 18px; min-width: 0; }
+        .chart-card h2 { margin: 0 0 5px; font-size: 17px; }
+        .chart-description { color: var(--muted); font-size: 12px; margin-bottom: 15px; }
+        .chart-container { position: relative; height: 300px; }
+        .chart-note { color: var(--muted); font-size: 11px; margin-top: 12px; line-height: 1.45; }
+
+        .footer {
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px 20px;
+            color: var(--muted);
+            font-size: 12px;
+            padding: 3px 2px 15px;
+        }
+        .footer a { color: var(--purple); text-decoration: none; }
+        .footer a:hover { text-decoration: underline; }
+
+        @media (max-width: 760px) {
+            body { padding: 18px; }
+            .readings-grid, .charts { grid-template-columns: 1fr; }
+            .chart-container { height: 260px; }
+        }
+        @media (max-width: 420px) {
+            .metric { padding: 13px; }
+            .metric-value { font-size: 25px; }
+            .reading-panel, .chart-card, .flags-panel { padding: 17px; }
+        }
+    </style>
+</head>
+<body>
+<div class="page">
+    <header>
+        <div>
+            <h1>Shed Humidity Monitor</h1>
+            <div class="subtitle">Indoor and outdoor conditions · Pontefract</div>
+        </div>
+        <div class="connection" id="connectionStatus"><span class="connection-dot"></span><span id="connectionText">Connecting...</span></div>
+    </header>
+
+    <main>
+        <section aria-labelledby="currentConditionsTitle">
+            <h2 class="section-title" id="currentConditionsTitle">Current conditions</h2>
+            <div class="readings-grid">
+                <article class="reading-panel">
+                    <div class="panel-heading">
+                        <h2>Indoor</h2>
+                        <span class="panel-tag">Shed sensor</span>
+                    </div>
+                    <div class="metric-grid">
+                        <div class="metric">
+                            <span class="metric-label">Temperature</span>
+                            <span class="metric-value"><span id="indoorTemperature">--</span><span class="metric-unit"> °C</span></span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Humidity</span>
+                            <span class="metric-value"><span id="indoorHumidity">--</span><span class="metric-unit">%</span></span>
+                        </div>
+                    </div>
+                    <div class="panel-updated" id="indoorUpdated">Waiting for indoor readings...</div>
+                </article>
+
+                <article class="reading-panel">
+                    <div class="panel-heading">
+                        <h2>Outdoor</h2>
+                        <span class="panel-tag">Open-Meteo</span>
+                    </div>
+                    <div class="metric-grid">
+                        <div class="metric">
+                            <span class="metric-label">Temperature</span>
+                            <span class="metric-value"><span id="outdoorTemperature">--</span><span class="metric-unit"> °C</span></span>
+                        </div>
+                        <div class="metric">
+                            <span class="metric-label">Humidity</span>
+                            <span class="metric-value"><span id="outdoorHumidity">--</span><span class="metric-unit">%</span></span>
+                        </div>
+                    </div>
+                    <div class="panel-updated" id="outdoorUpdated">Waiting for outdoor readings...</div>
+                </article>
+            </div>
+        </section>
+
+        <section class="flags-panel" aria-labelledby="flagsTitle">
+            <h2 id="flagsTitle">Environmental flags</h2>
+            <div class="flags-list" id="flagsList" aria-live="polite">
+                <span class="flag neutral">Waiting for readings</span>
+            </div>
+        </section>
+
+        <section aria-labelledby="historyTitle">
+            <h2 class="section-title" id="historyTitle">24-hour history</h2>
+            <p class="section-subtitle">Indoor and outdoor readings share a common time axis. Outdoor observations are hourly; indoor readings are paired with nearby measurements when evaluating comparison flags.</p>
+            <div class="charts">
+                <article class="chart-card">
+                    <h2>Temperature</h2>
+                    <div class="chart-description">Indoor and outdoor temperature (°C)</div>
+                    <div class="chart-container"><canvas id="temperatureChart" aria-label="Indoor and outdoor temperature history"></canvas></div>
+                </article>
+                <article class="chart-card">
+                    <h2>Humidity</h2>
+                    <div class="chart-description">Indoor and outdoor humidity (%)</div>
+                    <div class="chart-container"><canvas id="humidityChart" aria-label="Indoor and outdoor humidity history"></canvas></div>
+                    <div class="chart-note">Reference guides at 60% and 70% are provisional monitoring thresholds, not definitive mould-risk boundaries.</div>
+                </article>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <span id="lastUpdated">Waiting for sensor data...</span>
+        <span>Outdoor weather data: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a></span>
+    </footer>
+</div>
+
+<script>
+    const MAX_INDOOR_AGE_MINUTES = 20;
+    const MAX_OUTDOOR_AGE_MINUTES = 150;
+    const MAX_CONTIGUOUS_GAP_MINUTES = 2;
+    const COLDER_THAN_OUTSIDE_C = 3;
+    const MAX_PAIR_DIFFERENCE_MINUTES = 15;
+    const ELEVATED_HUMIDITY_PERCENT = 60;
+    const HIGH_HUMIDITY_PERCENT = 70;
+    const SUSTAINED_HUMIDITY_MINUTES = 30;
+    const VENTILATION_MOISTURE_DIFFERENCE_G_M3 = 1;
+
+    let temperatureChart = null;
+    let humidityChart = null;
+
+    function setConnectionStatus(message, state = "ok") {
+        const box = document.getElementById("connectionStatus");
+        document.getElementById("connectionText").textContent = message;
+        box.className = "connection" + (state === "ok" ? "" : " " + state);
+    }
+
+    function isFresh(timestamp, maximumAgeMinutes) {
+        const ageMinutes = (Date.now() - new Date(timestamp).getTime()) / 60000;
+        return Number.isFinite(ageMinutes) && ageMinutes >= -2 && ageMinutes <= maximumAgeMinutes;
+    }
+
+    function numeric(value) {
+        const result = Number(value);
+        return Number.isFinite(result) ? result : null;
+    }
+
+    function formatTimestamp(timestamp) {
+        const date = new Date(timestamp);
+        return Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString();
+    }
+
+    function addFlag(flags, text, type) {
+        flags.push({ text, type });
+    }
+
+    // Calculate the duration of the latest uninterrupted period above a humidity threshold.
+    // The current programme publishes every minute; gaps over two minutes break the period.
+    function currentContinuousMinutes(readings, threshold) {
+        const sorted = [...readings].sort(
+            (a, b) => new Date(a.timestamp_iso) - new Date(b.timestamp_iso)
+        );
+
+        if (sorted.length < 2 || numeric(sorted[sorted.length - 1].humidity) <= threshold) {
+            return 0;
+        }
+
+        let minutes = 0;
+        for (let index = sorted.length - 1; index > 0; index--) {
+            const previous = sorted[index - 1];
+            const current = sorted[index];
+            const previousHumidity = numeric(previous.humidity);
+            const currentHumidity = numeric(current.humidity);
+            const gap = (
+                new Date(current.timestamp_iso) - new Date(previous.timestamp_iso)
+            ) / 60000;
+
+            if (
+                previousHumidity === null || currentHumidity === null ||
+                previousHumidity <= threshold || currentHumidity <= threshold ||
+                gap <= 0 || gap > MAX_CONTIGUOUS_GAP_MINUTES
+            ) {
+                break;
+            }
+            minutes += gap;
+        }
+        return minutes;
+    }
+
+    // Pair the latest hourly outdoor observation with the closest indoor reading.
+    // This avoids comparing readings taken at substantially different times.
+    function findClosestIndoorReading(indoorReadings, referenceTimestamp) {
+        const referenceTime = new Date(referenceTimestamp).getTime();
+        if (!Number.isFinite(referenceTime)) return null;
+
+        let closest = null;
+        let smallestDifference = Infinity;
+
+        for (const reading of indoorReadings) {
+            const readingTime = new Date(reading.timestamp_iso).getTime();
+            if (!Number.isFinite(readingTime)) continue;
+
+            const differenceMinutes = Math.abs(readingTime - referenceTime) / 60000;
+            if (differenceMinutes < smallestDifference) {
+                smallestDifference = differenceMinutes;
+                closest = reading;
+            }
+        }
+
+        if (smallestDifference > MAX_PAIR_DIFFERENCE_MINUTES) return null;
+        return closest;
+    }
+
+    function renderFlags(indoor, outdoor, indoorReadings, indoorFresh, outdoorFresh) {
+        const flags = [];
+
+        if (!indoorFresh) addFlag(flags, "Indoor readings are out of date", "neutral");
+        if (!outdoorFresh) addFlag(flags, "Outdoor readings are out of date", "neutral");
+
+        if (!indoorFresh || !outdoorFresh || !indoor || !outdoor) {
+            if (flags.length === 0) addFlag(flags, "Comparison unavailable", "neutral");
+            renderFlagElements(flags);
+            return;
+        }
+
+        // Use measurements from approximately the same time for indoor/outdoor comparisons.
+        const pairedIndoor = findClosestIndoorReading(
+            indoorReadings,
+            outdoor.timestamp_iso
+        );
+
+        if (!pairedIndoor) {
+            addFlag(flags, "No closely time-matched indoor/outdoor readings", "neutral");
+            renderFlagElements(flags);
+            return;
+        }
+
+        const indoorTemperature = numeric(pairedIndoor.temperature);
+        const outdoorTemperature = numeric(outdoor.temperature);
+        const indoorHumidity = numeric(pairedIndoor.humidity);
+        const indoorAbsoluteHumidity = numeric(pairedIndoor.absolute_humidity);
+        const outdoorAbsoluteHumidity = numeric(outdoor.absolute_humidity);
+
+        // A colder shed is contextual information, not a mould-risk diagnosis.
+        if (
+            indoorTemperature !== null && outdoorTemperature !== null &&
+            indoorTemperature <= outdoorTemperature - COLDER_THAN_OUTSIDE_C
+        ) {
+            addFlag(flags, "Shed significantly colder than outside", "info");
+        }
+
+        // Indoor humidity warnings use the latest indoor sensor readings, not the
+        // older indoor observation selected to match the hourly outdoor weather record.
+        const latestIndoorHumidity = numeric(indoor.humidity);
+        const sustainedMinutes = currentContinuousMinutes(
+            indoorReadings,
+            ELEVATED_HUMIDITY_PERCENT
+        );
+
+        if (latestIndoorHumidity !== null && latestIndoorHumidity >= HIGH_HUMIDITY_PERCENT) {
+            if (sustainedMinutes >= SUSTAINED_HUMIDITY_MINUTES) {
+                addFlag(flags, "Sustained high humidity", "alert");
+            } else {
+                addFlag(flags, "High humidity", "warning");
+            }
+        } else if (
+            latestIndoorHumidity !== null &&
+            latestIndoorHumidity >= ELEVATED_HUMIDITY_PERCENT &&
+            sustainedMinutes >= SUSTAINED_HUMIDITY_MINUTES
+        ) {
+            addFlag(flags, "Sustained elevated humidity", "warning");
+        }
+
+        // Relative humidity is deliberately NOT compared between locations:
+        // it depends on temperature. Ventilation guidance uses time-matched
+        // absolute humidity instead, alongside the latest sustained indoor RH.
+        if (
+            latestIndoorHumidity !== null &&
+            latestIndoorHumidity >= ELEVATED_HUMIDITY_PERCENT &&
+            sustainedMinutes >= SUSTAINED_HUMIDITY_MINUTES &&
+            indoorAbsoluteHumidity !== null &&
+            outdoorAbsoluteHumidity !== null
+        ) {
+            const moistureDifference = indoorAbsoluteHumidity - outdoorAbsoluteHumidity;
+            if (moistureDifference >= VENTILATION_MOISTURE_DIFFERENCE_G_M3) {
+                addFlag(flags, "Ventilation Suggested!", "warning");
+            }
+        }
+
+        if (flags.length === 0) addFlag(flags, "No current flags", "success");
+        renderFlagElements(flags);
+    }
+
+    function renderFlagElements(flags) {
+        const container = document.getElementById("flagsList");
+        container.replaceChildren();
+        for (const flag of flags) {
+            const element = document.createElement("span");
+            element.className = "flag " + flag.type;
+            element.textContent = flag.text;
+            container.appendChild(element);
+        }
+    }
+
+    function chartPoints(readings, field) {
+        return readings
+            .map(reading => ({
+                x: new Date(reading.timestamp_iso).getTime(),
+                y: numeric(reading[field])
+            }))
+            .filter(point => Number.isFinite(point.x) && point.y !== null)
+            .sort((a, b) => a.x - b.x);
+    }
+
+    function chartOptions(yLabel, min, max) {
+        return {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "nearest", intersect: false },
+            plugins: {
+                legend: { position: "bottom", labels: { usePointStyle: true, boxWidth: 8, padding: 18 } },
+                tooltip: {
+                    callbacks: {
+                        title: items => items.length ? new Date(items[0].parsed.x).toLocaleString() : ""
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    type: "linear",
+                    title: { display: true, text: "Time" },
+                    ticks: {
+                        maxTicksLimit: 7,
+                        callback: value => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                    },
+                    grid: { display: false }
+                },
+                y: {
+                    min,
+                    max,
+                    title: { display: true, text: yLabel },
+                    ticks: { maxTicksLimit: 6 }
+                }
+            }
+        };
+    }
+
+    function makeSeries(label, data, colour, fill = false) {
+        return {
+            label,
+            data,
+            parsing: false,
+            showLine: true,
+            borderColor: colour,
+            backgroundColor: colour,
+            borderWidth: 2,
+            pointRadius: data.length > 100 ? 0 : 2,
+            pointHoverRadius: 4,
+            tension: 0.15,
+            fill
+        };
+    }
+
+    function updateCharts(indoorReadings, outdoorReadings) {
+        const indoorTemperature = chartPoints(indoorReadings, "temperature");
+        const outdoorTemperature = chartPoints(outdoorReadings, "temperature");
+        const indoorHumidity = chartPoints(indoorReadings, "humidity");
+        const outdoorHumidity = chartPoints(outdoorReadings, "humidity");
+
+        if (temperatureChart) temperatureChart.destroy();
+        if (humidityChart) humidityChart.destroy();
+
+        temperatureChart = new Chart(document.getElementById("temperatureChart"), {
+            type: "scatter",
+            data: {
+                datasets: [
+                    makeSeries("Indoor", indoorTemperature, "#753bbd"),
+                    makeSeries("Outdoor", outdoorTemperature, "#3298c8")
+                ]
+            },
+            options: chartOptions("Temperature (°C)")
+        });
+
+        const allHumidityPoints = [...indoorHumidity, ...outdoorHumidity];
+        let minX = allHumidityPoints.length ? Math.min(...allHumidityPoints.map(point => point.x)) : Date.now() - 3600000;
+        let maxX = allHumidityPoints.length ? Math.max(...allHumidityPoints.map(point => point.x)) : Date.now();
+        if (minX === maxX) { minX -= 30000; maxX += 30000; }
+
+        humidityChart = new Chart(document.getElementById("humidityChart"), {
+            type: "scatter",
+            data: {
+                datasets: [
+                    makeSeries("Indoor", indoorHumidity, "#753bbd"),
+                    makeSeries("Outdoor", outdoorHumidity, "#3298c8"),
+                    {
+                        label: "60% monitoring level",
+                        data: [{ x: minX, y: 60 }, { x: maxX, y: 60 }],
+                        parsing: false,
+                        showLine: true,
+                        borderColor: "#d69b32",
+                        borderDash: [6, 5],
+                        borderWidth: 1.5,
+                        pointRadius: 0
+                    },
+                    {
+                        label: "70% monitoring level",
+                        data: [{ x: minX, y: 70 }, { x: maxX, y: 70 }],
+                        parsing: false,
+                        showLine: true,
+                        borderColor: "#bd5555",
+                        borderDash: [4, 5],
+                        borderWidth: 1.5,
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: chartOptions("Humidity (%)", 0, 100)
+        });
+    }
+
+    async function getJson(url) {
+        const response = await fetch(url, { cache: "no-store" });
+        if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
+        return response.json();
+    }
+
+    async function updateDashboard() {
+        try {
+            const [indoor, indoorHistory, outdoor, outdoorHistory] = await Promise.all([
+                getJson("/latest"),
+                getJson("/readings?hours=24"),
+                getJson("/outdoor/latest"),
+                getJson("/outdoor/readings?hours=24")
+            ]);
+
+            const indoorReadings = indoorHistory.readings || [];
+            const outdoorReadings = outdoorHistory.readings || [];
+            const indoorFresh = isFresh(indoor.timestamp_iso, MAX_INDOOR_AGE_MINUTES);
+            const outdoorFresh = isFresh(outdoor.timestamp_iso, MAX_OUTDOOR_AGE_MINUTES);
+
+            document.getElementById("indoorTemperature").textContent = numeric(indoor.temperature)?.toFixed(1) ?? "--";
+            document.getElementById("indoorHumidity").textContent = numeric(indoor.humidity)?.toFixed(1) ?? "--";
+            document.getElementById("outdoorTemperature").textContent = numeric(outdoor.temperature)?.toFixed(1) ?? "--";
+            document.getElementById("outdoorHumidity").textContent = numeric(outdoor.humidity)?.toFixed(1) ?? "--";
+
+            document.getElementById("indoorUpdated").textContent =
+                "Last reading: " + formatTimestamp(indoor.timestamp_iso);
+            document.getElementById("outdoorUpdated").textContent =
+                "Last collected: " + formatTimestamp(outdoor.timestamp_iso);
+            document.getElementById("lastUpdated").textContent =
+                "Dashboard refreshed: " + new Date().toLocaleString();
+
+            renderFlags(indoor, outdoor, indoorReadings, indoorFresh, outdoorFresh);
+            updateCharts(indoorReadings, outdoorReadings);
+
+            if (indoorFresh && outdoorFresh) {
+                setConnectionStatus("Connected");
+            } else {
+                setConnectionStatus("Some readings are out of date", "stale");
+            }
+        } catch (error) {
+            console.error("Dashboard update failed:", error);
+            setConnectionStatus("Connection problem", "error");
+            renderFlagElements([{ text: "Unable to retrieve the latest readings", type: "neutral" }]);
+            document.getElementById("lastUpdated").textContent =
+                "Dashboard could not refresh: " + new Date().toLocaleString();
+        }
+    }
+
+    updateDashboard();
+    setInterval(updateDashboard, 60000);
+</script>
+</body>
+</html>
